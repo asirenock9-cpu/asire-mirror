@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">ASIRE Mirror</string>
+    <string name="tagline">Live screen mirroring over the internet</string>
+    <string name="share_my_screen">Share My Screen</string>
+    <string name="share_subtitle">Send this phone screen live</string>
+    <string name="watch_screen">Watch Screen</string>
+    <string name="watch_subtitle">View another phone with a 6-digit code</string>
+    <string name="connect">Connect</string>
+    <string name="stop">Stop</string>
+    <string name="back_home">Back Home</string>
+    <string name="retry">Try Again</string>
+    <string name="new_code">New Code</string>
+    <string name="copy_code">Copy Code</string>
+    <string name="code_copied">Linking code copied</string>
+    <string name="enter_code_label">Enter 6-digit linking code</string>
+    <string name="your_linking_code">Your linking code</string>
+    <string name="share_code_hint">Tell the other phone to tap Share My Screen and enter this code.</string>
+    <string name="setup_guide">Setup Guide</string>
+    <string name="status_waiting">Waiting</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_failed">Failed</string>
+    <string name="watch_only_note">Watch only — no remote control</string>
+    <string name="notification_channel_name">Screen Mirroring</string>
+    <string name="notification_channel_desc">Shows when ASIRE Mirror is sharing your screen live.</string>
+    <string name="notification_title">ASIRE Mirror is sharing your screen</string>
+    <string name="notification_text">Live stream active for code %1$s</string>
+    <string name="notification_stop">Stop</string>
+    <string name="permission_denied_capture">Screen capture permission was cancelled.</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_copy_code">Copy linking code</string>
+    <string name="cd_setup_guide">Open connection setup guide</string>
+    <string name="cd_app_logo">ASIRE Mirror logo</string>
+    <string name="cd_toggle_controls">Toggle video controls</string>
+</resources>

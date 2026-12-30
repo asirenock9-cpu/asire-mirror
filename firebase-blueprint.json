@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "MirrorSession": {
+      "title": "Mirror Session",
+      "description": "WebRTC signaling session keyed by a random 6-digit linking code for screen mirroring.",
+      "type": "object",
+      "properties": {
+        "viewerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the phone watching the screen."
+        },
+        "sharerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the phone sharing its screen once joined."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "connecting", "connected", "ended"],
+          "description": "Current signaling lifecycle state."
+        },
+        "offerSdp": {
+          "type": "string",
+          "description": "WebRTC SDP offer published by the sharer."
+        },
+        "offerType": {
+          "type": "string",
+          "enum": ["offer"],
+          "description": "WebRTC SDP offer type."
+        },
+        "offerSeq": {
+          "type": "integer",
+          "description": "Monotonic offer sequence number incremented on ICE restart."
+        },
+        "answerSdp": {
+          "type": "string",
+          "description": "WebRTC SDP answer published by the viewer."
+        },
+        "answerType": {
+          "type": "string",
+          "enum": ["answer"],
+          "description": "WebRTC SDP answer type."
+        },
+        "answerSeq": {
+          "type": "integer",
+          "description": "Matches the offerSeq answered by the viewer."
+        },
+        "endedReason": {
+          "type": "string",
+          "description": "Friendly reason why the session ended."
+        },
+        "endedBy": {
+          "type": "string",
+          "enum": ["viewer", "sharer"],
+          "description": "Which participant ended the session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every update."
+        }
+      },
+      "required": ["viewerUid", "status", "offerSeq", "answerSeq", "createdAt", "updatedAt"]
+    },
+    "IceCandidate": {
+      "title": "ICE Candidate",
+      "description": "Trickle ICE candidate exchanged during WebRTC negotiation with denormalized participant UIDs.",
+      "type": "object",
+      "properties": {
+        "viewerUid": {
+          "type": "string",
+          "description": "Denormalized viewer UID for flat rule checks."
+        },
+        "sharerUid": {
+          "type": "string",
+          "description": "Denormalized sharer UID for flat rule checks."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "UID of the device that generated this candidate."
+        },
+        "sdpMid": {
+          "type": "string",
+          "description": "Media stream identification tag."
+        },
+        "sdpMLineIndex": {
+          "type": "integer",
+          "description": "Media line index."
+        },
+        "candidate": {
+          "type": "string",
+          "description": "ICE candidate SDP string."
+        },
+        "round": {
+          "type": "integer",
+          "description": "Negotiation round (matches offerSeq) so ICE restarts ignore stale candidates."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when created."
+        }
+      },
+      "required": ["viewerUid", "sharerUid", "senderUid", "sdpMLineIndex", "candidate", "round", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/mirror_sessions/{code}": {
+      "schema": { "$ref": "#/entities/MirrorSession" },
+      "description": "Active WebRTC screen mirroring session indexed by a 6-digit linking code."
+    },
+    "/mirror_sessions/{code}/sharerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates emitted by the sharer phone."
+    },
+    "/mirror_sessions/{code}/viewerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates emitted by the viewer phone."
+    }
+  }
+}

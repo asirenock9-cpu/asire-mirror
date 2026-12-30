@@ -1,0 +1,190 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCode(code) {
+      return code is string && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMirrorSession(data) {
+      return data.viewerUid is string && data.viewerUid.size() >= 1 && data.viewerUid.size() <= 128 &&
+        (!('sharerUid' in data) || (data.sharerUid is string && data.sharerUid.size() >= 1 && data.sharerUid.size() <= 128)) &&
+        data.status in ['waiting', 'connecting', 'connected', 'ended'] &&
+        data.offerSeq is int && data.offerSeq >= 0 && data.offerSeq <= 1000 &&
+        data.answerSeq is int && data.answerSeq >= 0 && data.answerSeq <= 1000 &&
+        (!('offerSdp' in data) || (data.offerSdp is string && data.offerSdp.size() >= 1 && data.offerSdp.size() <= 60000)) &&
+        (!('offerType' in data) || data.offerType == 'offer') &&
+        (!('answerSdp' in data) || (data.answerSdp is string && data.answerSdp.size() >= 1 && data.answerSdp.size() <= 60000)) &&
+        (!('answerType' in data) || data.answerType == 'answer') &&
+        (!('endedReason' in data) || (data.endedReason is string && data.endedReason.size() >= 1 && data.endedReason.size() <= 200)) &&
+        (!('endedBy' in data) || data.endedBy in ['viewer', 'sharer']) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIceCandidate(data) {
+      return data.viewerUid is string && data.viewerUid.size() >= 1 && data.viewerUid.size() <= 128 &&
+        data.sharerUid is string && data.sharerUid.size() >= 1 && data.sharerUid.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        (!('sdpMid' in data) || (data.sdpMid is string && data.sdpMid.size() <= 64)) &&
+        data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 64 &&
+        data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 2048 &&
+        data.round is int && data.round >= 0 && data.round <= 1000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /mirror_sessions/{code} {
+      // Allow get for non-existent codes (so sharer sees "Code not found"),
+      // waiting sessions (so sharer can verify & join), and active participants.
+      allow get: if isSignedIn() && isValidCode(code) && (
+        resource == null ||
+        existing().viewerUid == request.auth.uid ||
+        (('sharerUid' in existing()) && existing().sharerUid == request.auth.uid) ||
+        existing().status == 'waiting'
+      );
+
+      // Never allow blanket listing/scraping of 6-digit codes.
+      allow list: if isSignedIn() && (
+        resource.data.viewerUid == request.auth.uid ||
+        (('sharerUid' in resource.data) && resource.data.sharerUid == request.auth.uid)
+      );
+
+      // Viewer creates a new waiting session keyed by 6-digit code.
+      allow create: if isSignedIn() &&
+        isValidCode(code) &&
+        incoming().viewerUid == request.auth.uid &&
+        incoming().status == 'waiting' &&
+        incoming().offerSeq == 0 &&
+        incoming().answerSeq == 0 &&
+        !('sharerUid' in incoming()) &&
+        incoming().keys().hasAll(['viewerUid', 'status', 'offerSeq', 'answerSeq', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['viewerUid', 'status', 'offerSeq', 'answerSeq', 'createdAt', 'updatedAt']) &&
+        isValidMirrorSession(incoming());
+
+      // Action-based update rules with terminal state lock on 'ended'.
+      allow update: if isSignedIn() &&
+        isValidCode(code) &&
+        isValidMirrorSession(incoming()) &&
+        existing().status != 'ended' &&
+        incoming().viewerUid == existing().viewerUid &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Sharer claims a waiting session.
+          (
+            existing().status == 'waiting' &&
+            !('sharerUid' in existing()) &&
+            incoming().sharerUid == request.auth.uid &&
+            incoming().status == 'connecting' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['sharerUid', 'status', 'updatedAt'])
+          ) ||
+          // Action 2: Joined sharer sends offer/status updates or stops session.
+          (
+            ('sharerUid' in existing()) &&
+            existing().sharerUid == request.auth.uid &&
+            incoming().sharerUid == existing().sharerUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'offerSdp', 'offerType', 'offerSeq', 'status', 'endedReason', 'endedBy', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Viewer sends answer/status updates or stops session.
+          (
+            existing().viewerUid == request.auth.uid &&
+            (!('sharerUid' in existing()) || incoming().sharerUid == existing().sharerUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'answerSdp', 'answerType', 'answerSeq', 'status', 'endedReason', 'endedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidCode(code) && (
+        existing().viewerUid == request.auth.uid ||
+        (('sharerUid' in existing()) && existing().sharerUid == request.auth.uid)
+      );
+
+      match /sharerCandidates/{candidateId} {
+        allow get: if isSignedIn() && isValidCode(code) && isValidId(candidateId) && (
+          existing().viewerUid == request.auth.uid ||
+          existing().sharerUid == request.auth.uid
+        );
+
+        // Flat check using denormalized UIDs (no get() in list queries).
+        allow list: if isSignedIn() && (
+          resource.data.viewerUid == request.auth.uid ||
+          resource.data.sharerUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+          isValidCode(code) &&
+          isValidId(candidateId) &&
+          isValidIceCandidate(incoming()) &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().sharerUid == request.auth.uid &&
+          incoming().keys().hasAll(['viewerUid', 'sharerUid', 'senderUid', 'sdpMLineIndex', 'candidate', 'round', 'createdAt']) &&
+          incoming().keys().hasOnly(['viewerUid', 'sharerUid', 'senderUid', 'sdpMid', 'sdpMLineIndex', 'candidate', 'round', 'createdAt']) &&
+          exists(/databases/$(database)/documents/mirror_sessions/$(code)) &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.sharerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.viewerUid == incoming().viewerUid &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.status != 'ended';
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidCode(code) && isValidId(candidateId) && (
+          existing().viewerUid == request.auth.uid ||
+          existing().sharerUid == request.auth.uid
+        );
+      }
+
+      match /viewerCandidates/{candidateId} {
+        allow get: if isSignedIn() && isValidCode(code) && isValidId(candidateId) && (
+          existing().viewerUid == request.auth.uid ||
+          existing().sharerUid == request.auth.uid
+        );
+
+        // Flat check using denormalized UIDs (no get() in list queries).
+        allow list: if isSignedIn() && (
+          resource.data.viewerUid == request.auth.uid ||
+          resource.data.sharerUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+          isValidCode(code) &&
+          isValidId(candidateId) &&
+          isValidIceCandidate(incoming()) &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().viewerUid == request.auth.uid &&
+          incoming().keys().hasAll(['viewerUid', 'sharerUid', 'senderUid', 'sdpMLineIndex', 'candidate', 'round', 'createdAt']) &&
+          incoming().keys().hasOnly(['viewerUid', 'sharerUid', 'senderUid', 'sdpMid', 'sdpMLineIndex', 'candidate', 'round', 'createdAt']) &&
+          exists(/databases/$(database)/documents/mirror_sessions/$(code)) &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.viewerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.sharerUid == incoming().sharerUid &&
+          get(/databases/$(database)/documents/mirror_sessions/$(code)).data.status != 'ended';
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidCode(code) && isValidId(candidateId) && (
+          existing().viewerUid == request.auth.uid ||
+          existing().sharerUid == request.auth.uid
+        );
+      }
+    }
+  }
+}
